@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="format-detection" content="telephone=no">
+<title>Generador de Campos Direccionales</title>
+<style>
+  /* Todo el diseño está en este archivo: no se descarga nada de internet. */
+  :root { --fondo: #f3f6f9; --borde: #d8e0e9; --texto: #1b2533; --gris: #5b6878; --azul: #3b628c; --coral: #d9603f; --oro: #b07a12; --verde: #2f8a60; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { background: #fff; border-bottom: 1px solid var(--borde); padding: 12px 16px; }
+  h1 { margin: 0; font-size: 1.15rem; } h2 { margin: 0 0 6px; font-size: .95rem; }
+  header p, .ayuda { margin: 4px 0 0; color: var(--gris); font-size: .78rem; }
+  main { display: grid; gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto;
+         grid-template-columns: minmax(0, 1fr); grid-template-areas: "grafica" "controles" "tabla"; }
+  @media (min-width: 1000px) { main { grid-template-columns: 320px minmax(0, 1fr); align-items: start; grid-template-areas: "controles grafica" "controles tabla"; } }
+  #grafica { grid-area: grafica; } #tabla { grid-area: tabla; } #controles { grid-area: controles; display: grid; gap: 16px; }
+  .tarjeta { background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 14px; min-width: 0; }
+  label { display: block; font-size: .78rem; font-weight: 600; color: var(--gris); margin: 8px 0 4px; }
+  input[type=text], select { width: 100%; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 8px; font: inherit; background: #fff; color: inherit; }
+  input[type=text], td, .mono { font-family: ui-monospace, Consolas, Menlo, monospace; }
+  input.error { border-color: var(--coral); background: #fdf0ec; }
+  input[type=range] { width: 100%; accent-color: var(--azul); }
+  .fila { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--texto); font-weight: 500; }
+  button { padding: 9px 12px; border: 1px solid var(--borde); border-radius: 8px; background: #fff; color: var(--texto);
+           font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+  button.principal { background: var(--azul); border-color: var(--azul); color: #fff; }
+  #mensaje { min-height: 20px; margin-top: 6px; font-size: .8rem; font-weight: 600; }
+  .ok { color: var(--verde); } .mal { color: var(--coral); } .aviso { color: var(--oro); }
+  #lienzo { display: block; width: 100%; height: 420px; cursor: crosshair; touch-action: manipulation; }
+  @media (min-width: 700px) { #lienzo { height: 540px; } }
+  .barra { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 8px; font-size: .8rem; color: var(--gris); }
+  .barra b { color: var(--texto); } .leyenda span { margin-left: 12px; white-space: nowrap; font-weight: 600; }
+  .tabla-scroll { overflow-x: auto; border: 1px solid var(--borde); border-radius: 8px; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: .8rem; } th { background: #eef2f6; color: var(--gris); }
+  th, td { padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid #eef2f6; }
+  #conclusion { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: #e7eff7; font-size: .85rem; }
+  @media (max-width: 699px) { input[type=text], select { font-size: 16px; } } /* evita el zoom automático del iPhone */
+</style>
+</head>
+<body>
+<header>
+  <h1>Generador de Campos Direccionales</h1>
+  <p>Matemáticas Avanzadas · y' = f(x, y) · Curvas solución con el método de Euler y Runge-Kutta 4</p>
+</header>
+<main>
+  <section id="grafica" class="tarjeta">
+    <canvas id="lienzo" aria-label="Plano con el campo direccional"></canvas>
+    <div class="barra">
+      <span class="mono">x = <b id="lx">—</b> &nbsp; y = <b id="ly">—</b> &nbsp; f(x, y) = <b id="lf">—</b></span>
+      <span class="leyenda"><span style="color:var(--azul)">━ RK4</span><span style="color:var(--coral)">╍ Euler</span>
+        <span style="color:var(--oro)">━ Isoclina</span></span>
+    </div>
+    <p class="ayuda" id="nota">Toca o haz clic en el plano para trazar la curva solución que pasa por ese punto.</p>
+  </section>
+  <div id="controles">
+    <section class="tarjeta">
+      <h2>1. Ecuación diferencial</h2>
+      <label for="ecuacion">y' = f(x, y)</label>
+      <input id="ecuacion" type="text" value="y - x" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <div id="mensaje"></div>
+      <label for="ejemplos">Ejemplos del libro (Zill)</label><select id="ejemplos"></select>
+      <p class="ayuda">Usa + − * / ^ y paréntesis. Funciones: sen, cos, tan, exp, ln, log, sqrt, abs. Constantes: pi y e.
+        Se vale escribir 2x, xy y decimales con coma.</p>
+    </section>
+    <section class="tarjeta">
+      <h2>2. Ventana y campo direccional</h2>
+      <div class="fila">
+        <div><label for="xmin">x mínimo</label><input id="xmin" type="text" value="-5"></div><div><label for="xmax">x máximo</label><input id="xmax" type="text" value="5"></div>
+        <div><label for="ymin">y mínimo</label><input id="ymin" type="text" value="-5"></div><div><label for="ymax">y máximo</label><input id="ymax" type="text" value="5"></div>
+      </div>
+      <label for="densidad">Densidad de la cuadrícula: <span id="vdensidad">20 × 20</span></label>
+      <input id="densidad" type="range" min="8" max="32" value="20">
+      <label class="check"><input id="flechas" type="checkbox"> Dibujar flechas</label>
+      <label class="check"><input id="isoclina" type="checkbox" checked> Mostrar isoclina f(x, y) = c</label>
+      <label for="c">Valor de c (con c = 0 se ven los puntos de pendiente horizontal)</label><input id="c" type="text" value="0">
+    </section>
+    <section class="tarjeta">
+      <h2>3. Curvas solución</h2>
+      <label for="metodo">Método numérico</label>
+      <select id="metodo"><option value="ambos">Comparar Euler y RK4</option>
+        <option value="rk4">Runge-Kutta de 4.º orden (RK4)</option><option value="euler">Método de Euler</option></select>
+      <label for="paso">Tamaño de paso h = <span id="vpaso">0.1</span></label>
+      <input id="paso" type="range" min="0.02" max="0.5" step="0.02" value="0.1">
+      <div class="fila"><div><label for="x0">x₀</label><input id="x0" type="text" value="0"></div><div><label for="y0">y₀</label><input id="y0" type="text" value="1.4"></div></div>
+      <div class="fila" style="margin-top:12px"><button id="trazar" class="principal">Trazar curva</button><button id="borrar">Borrar curvas</button></div>
+      <button id="exportar" style="width:100%; margin-top:8px">Descargar imagen PNG</button>
+    </section>
+  </div>
+  <section id="tabla" class="tarjeta">
+    <h2>Tabla de iteraciones: Euler contra RK4</h2>
+    <p class="ayuda" id="resumen"></p>
+    <label for="pasos">Número de pasos: <span id="vpasos">10</span></label><input id="pasos" type="range" min="5" max="30" value="10">
+    <div class="tabla-scroll"><table><thead id="encabezado"></thead><tbody id="cuerpo"></tbody></table></div>
+    <p id="conclusion"></p>
+  </section>
+</main>
+
+<script>
+'use strict';
+
+/* ================== 1. LECTOR DE ECUACIONES (sin eval) ==================
+   Convierte el texto de f(x, y) en una función de JavaScript que se puede evaluar en cualquier punto. */
+const FUNCIONES = { sen: Math.sin, sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp,
+                    ln: Math.log, log: Math.log10, sqrt: Math.sqrt, abs: Math.abs };
+const CONSTANTES = { pi: Math.PI, e: Math.E };
+// Palabras conocidas, de la más larga a la más corta, para separar "xsen" en x · sen
+const PALABRAS = Object.keys(FUNCIONES).concat(Object.keys(CONSTANTES), ['x', 'y']).sort((a, b) => b.length - a.length);
+
+function separarEnTokens(texto) {
+  const s = texto.replace(/[−–—]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/')
+                 .replace(/²/g, '^2').replace(/π/g, 'pi').replace(/(\d),(\d)/g, '$1.$2');
+  const tokens = [];
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (/[\d.]/.test(c)) {                                       // números: 3, 0.5, .25
+      const m = s.slice(i).match(/^(\d+\.?\d*|\.\d+)/);
+      if (!m) throw new Error(`Número mal escrito cerca de "${s.slice(i, i + 4)}".`);
+      tokens.push({ tipo: 'num', valor: Number(m[0]), txt: m[0] });
+      i += m[0].length;
+    } else if (/[a-z]/i.test(c)) {                               // palabras: x, y, sen, pi, xy...
+      const palabra = s.slice(i).match(/^[a-z]+/i)[0].toLowerCase();
+      i += palabra.length;
+      for (let k = 0; k < palabra.length; ) {
+        const w = PALABRAS.find((p) => palabra.startsWith(p, k));
+        if (!w) throw new Error(`No reconozco "${palabra}". Usa x, y, pi, e o funciones como sen(x).`);
+        tokens.push({ tipo: w in FUNCIONES ? 'fun' : w in CONSTANTES ? 'cte' : 'var', valor: w in CONSTANTES ? CONSTANTES[w] : w, txt: w });
+        k += w.length;
+      }
+    } else if ('+-*/^()'.includes(c)) { tokens.push({ tipo: c, txt: c }); i++; }
+    else throw new Error(`Carácter no válido: "${c}".`);
+  }
+  // Multiplicación implícita (2x, xy, 2(x + 1), x sen(y)) y aviso cuando falta un operador ("y 9", "x2")
+  const salida = [];
+  tokens.forEach((tok, k) => {
+    const ant = tokens[k - 1], operando = ant && ['num', 'cte', 'var', ')'].includes(ant.tipo);
+    if (operando && tok.tipo === 'num') throw new Error(`Falta un operador entre "${ant.txt}" y "${tok.txt}".` +
+      (ant.tipo === 'var' ? ` Si querías una potencia, escribe ${ant.txt}^${tok.txt}.` : ''));
+    if (operando && ['cte', 'var', 'fun', '('].includes(tok.tipo)) salida.push({ tipo: '*', txt: '*' });
+    salida.push(tok);
+  });
+  return salida;
+}
+
+/* Gramática, de menor a mayor prioridad (descenso recursivo):
+   suma -> producto (('+' | '-') producto)*      producto -> unario (('*' | '/') unario)*
+   unario -> '-' unario | potencia               potencia -> primario ('^' unario)?
+   primario -> número | constante | x | y | función '(' suma ')' | '(' suma ')'          */
+function compilar(texto) {
+  const t = separarEnTokens(texto);
+  if (!t.length) throw new Error('Escribe una expresión, por ejemplo: y - x');
+  let p = 0;
+  const es = (...tipos) => p < t.length && tipos.includes(t[p].tipo);
+  const OPERACION = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => a / b };
+  const binaria = (siguiente, ops) => () => {          // lee operaciones del mismo nivel, de izquierda a derecha
+    let a = siguiente();
+    while (es(...ops)) {
+      const op = OPERACION[t[p++].tipo], izq = a, der = siguiente();
+      a = (x, y) => op(izq(x, y), der(x, y));
+    }
+    return a;
+  };
+  const suma = binaria(() => producto(), ['+', '-']);
+  const producto = binaria(() => unario(), ['*', '/']);
+  function unario() {
+    if (es('-')) { p++; const a = unario(); return (x, y) => -a(x, y); }
+    if (es('+')) { p++; return unario(); }
+    return potencia();
+  }
+  function potencia() {
+    const base = primario();
+    if (!es('^')) return base;
+    p++;
+    const exponente = unario();
+    return (x, y) => Math.pow(base(x, y), exponente(x, y));
+  }
+  function primario() {
+    const tok = t[p++];
+    if (!tok) throw new Error('La expresión está incompleta: falta algo al final.');
+    if (tok.tipo === 'num' || tok.tipo === 'cte') return () => tok.valor;
+    if (tok.tipo === 'var') return tok.valor === 'x' ? (x) => x : (x, y) => y;
+    if (tok.tipo !== 'fun' && tok.tipo !== '(') throw new Error(`No esperaba "${tok.txt}" en esa posición. Revisa operadores y paréntesis.`);
+    if (tok.tipo === 'fun' && !es('(')) throw new Error(`${tok.valor} necesita paréntesis, por ejemplo ${tok.valor}(x).`);
+    if (tok.tipo === 'fun') p++;
+    const dentro = suma(), fn = FUNCIONES[tok.valor];
+    if (!es(')')) throw new Error('Falta cerrar un paréntesis ")".');
+    p++;
+    return fn ? (x, y) => fn(dentro(x, y)) : dentro;
+  }
+  const f = suma();
+  if (p < t.length) throw new Error(`Sobra "${t[p].txt}". Revisa operadores y paréntesis.`);
+  return f;
+}
+
+/* ================== 2. EJEMPLOS DEL LIBRO (con su solución exacta cuando se conoce) ================== */
+const EJEMPLOS = [
+  { f: 'y - x', nombre: "Lineal: y' = y − x", inicio: [0, 1.4], exacta: (x, x0, y0) => x + 1 + (y0 - x0 - 1) * Math.exp(x - x0) },
+  { f: '0.2xy', nombre: "Zill 2.1, ejemplo 1: y' = 0.2xy", inicio: [0, 1], exacta: (x, x0, y0) => y0 * Math.exp(0.1 * (x * x - x0 * x0)) },
+  { f: '-0.5(y - 2)', nombre: "Ley de Newton (3.1): y' = −0.5(y − 2)", inicio: [-2, 4.5],
+    exacta: (x, x0, y0) => 2 + (y0 - 2) * Math.exp(-0.5 * (x - x0)) },
+  { f: 'y(1 - y)', nombre: "Logística (3.2): y' = y(1 − y)", inicio: [-2, 0.15],
+    exacta: (x, x0, y0) => { const d = y0 + (1 - y0) * Math.exp(x0 - x); return d > 0 ? y0 / d : NaN; } },
+  { f: '-x/y', nombre: "Circunferencias: y' = −x/y", inicio: [0, 2.5], exacta: (x, x0, y0) => Math.sign(y0) * Math.sqrt(x0 * x0 + y0 * y0 - x * x) },
+  { f: 'x^2 - y^2', nombre: "Riccati: y' = x² − y² (sin solución elemental)", inicio: [0, 1], exacta: null },
+  { f: 'sen(x)cos(y)', nombre: "Trigonométrica: y' = sen x · cos y", inicio: [0, 1], exacta: null },
+];
+
+/* ================== 3. MÉTODOS NUMÉRICOS ================== */
+function pendiente(f, x, y) {                     // f(x, y), o null si no existe o es enorme
+  const m = f(x, y);
+  return Number.isFinite(m) && Math.abs(m) < 1e4 ? m : null;
+}
+function pasoEuler(f, x, y, h) {                  // y(n+1) = y(n) + h · f(x(n), y(n))
+  const k1 = pendiente(f, x, y); return k1 === null ? null : y + h * k1;
+}
+function pasoRK4(f, x, y, h) {                    // y(n+1) = y(n) + (h/6)(k1 + 2k2 + 2k3 + k4)
+  const k1 = pendiente(f, x, y);                      if (k1 === null) return null;
+  const k2 = pendiente(f, x + h / 2, y + h / 2 * k1); if (k2 === null) return null;
+  const k3 = pendiente(f, x + h / 2, y + h / 2 * k2); if (k3 === null) return null;
+  const k4 = pendiente(f, x + h, y + h * k3);         if (k4 === null) return null;
+  return y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+}
+const paso = (metodo, f, x, y, h) => (metodo === 'euler' ? pasoEuler : pasoRK4)(f, x, y, h);
+
+// Curva completa que pasa por (x0, y0): avanza a la derecha (+h) y a la izquierda (−h) hasta salir de la ventana
+function trazarCurva(f, x0, y0, h, metodo, v) {
+  const alto = v.ymax - v.ymin;
+  const lado = (dir) => {
+    const puntos = [];
+    let x = x0, y = y0;
+    for (let n = 0; n < 3000; n++) {
+      const yn = paso(metodo, f, x, y, dir * h);
+      if (yn === null || !Number.isFinite(yn) || Math.abs(yn - y) > alto) break;   // singularidad o salto
+      x += dir * h; y = yn;
+      puntos.push([x, y]);
+      if (x < v.xmin || x > v.xmax || y < v.ymin - alto || y > v.ymax + alto) break;
+    }
+    return puntos;
+  };
+  return lado(-1).reverse().concat([[x0, y0]], lado(1));
+}
+
+function resolver(f, x0, y0, h, n, metodo) {      // valor de y después de n pasos (para medir el error)
+  let y = y0;
+  for (let k = 0; k < n && y !== null; k++) y = paso(metodo, f, x0 + k * h, y, h);
+  return y;
+}
+
+/* ================== 4. ESTADO Y UTILIDADES ================== */
+const $ = (id) => document.getElementById(id);
+const lienzo = $('lienzo');
+const estado = { f: null, ejemplo: null, v: { xmin: -5, xmax: 5, ymin: -5, ymax: 5 }, densidad: 20, h: 0.1, curvas: [], origen: [0, 1.4], pasos: 10 };
+let plano = null;                                 // área del plano en pantalla, para convertir clics en (x, y)
+function leerNumero(texto) {                      // acepta coma o punto decimal y el signo menos del celular
+  const t = String(texto).trim().replace(',', '.').replace(/[−–]/, '-');
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+}
+const fmt = (v, d = 6) => (v === null || !Number.isFinite(v) ? '—' : v !== 0 && Math.abs(v) < 1e-4 ? v.toExponential(2) : v.toFixed(d));
+const corto = (v) => String(Number(v.toFixed(3)));
+function avisar(clase, texto) { $('mensaje').className = clase; $('mensaje').textContent = texto; }
+
+/* ================== 5. DIBUJO DEL PLANO, EL CAMPO Y LAS CURVAS ================== */
+function dibujar(ctx, ancho, alto, s) {           // s = escala (1 en pantalla, 2 en la imagen PNG)
+  const v = estado.v, f = estado.f;
+  const R = { izq: 46 * s, arr: 14 * s, ancho: ancho - 62 * s, alto: alto - 46 * s };
+  const px = (x) => R.izq + (x - v.xmin) / (v.xmax - v.xmin) * R.ancho;
+  const py = (y) => R.arr + (v.ymax - y) / (v.ymax - v.ymin) * R.alto;
+  const segmento = (x1, y1, x2, y2) => { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, ancho, alto);
+
+  // Cuadrícula, ejes y números de los ejes (una línea cada 1, 2 o 5 unidades según el tamaño de la ventana)
+  const marca = (rango) => { const r = rango / 8, p = Math.pow(10, Math.floor(Math.log10(r))), n = r / p;
+                             return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p; };
+  const mx = marca(v.xmax - v.xmin), my = marca(v.ymax - v.ymin);
+  ctx.font = `${11 * s}px ui-monospace, Consolas, monospace`; ctx.fillStyle = '#5b6878'; ctx.lineWidth = s;
+  for (let k = Math.ceil(v.xmin / mx); k * mx <= v.xmax + 1e-9; k++) {
+    ctx.strokeStyle = k === 0 ? '#94a3b8' : '#eaeff4';
+    segmento(px(k * mx), R.arr, px(k * mx), R.arr + R.alto);
+    ctx.textAlign = 'center'; ctx.fillText(corto(k * mx), px(k * mx), R.arr + R.alto + 16 * s);
+  }
+  for (let k = Math.ceil(v.ymin / my); k * my <= v.ymax + 1e-9; k++) {
+    ctx.strokeStyle = k === 0 ? '#94a3b8' : '#eaeff4';
+    segmento(R.izq, py(k * my), R.izq + R.ancho, py(k * my));
+    ctx.textAlign = 'right'; ctx.fillText(corto(k * my), R.izq - 6 * s, py(k * my) + 4 * s);
+  }
+  ctx.strokeStyle = '#d8e0e9'; ctx.strokeRect(R.izq, R.arr, R.ancho, R.alto);
+  if (!f) return { R, puntos: 0 };
+  ctx.save();
+  ctx.beginPath(); ctx.rect(R.izq, R.arr, R.ancho, R.alto); ctx.clip();   // nada se dibuja fuera del plano
+
+  // Isoclina f(x, y) = c: se busca dónde cambia de signo f − c en una malla de 100 × 100 (marching squares)
+  if ($('isoclina').checked) {
+    const c = leerNumero($('c').value) || 0, N = 100, dx = (v.xmax - v.xmin) / N, dy = (v.ymax - v.ymin) / N, g = [];
+    for (let i = 0; i <= N; i++) { g[i] = []; for (let j = 0; j <= N; j++) g[i][j] = f(v.xmin + i * dx, v.ymin + j * dy) - c; }
+    ctx.strokeStyle = '#b07a12'; ctx.lineWidth = 2.2 * s;
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const a = g[i][j], b = g[i + 1][j], d = g[i][j + 1], e = g[i + 1][j + 1];   // esquinas de la celda
+      if (![a, b, d, e].every((w) => Number.isFinite(w) && Math.abs(w) < 40)) continue; // evita asíntotas
+      const cortes = [];
+      if ((a > 0) !== (b > 0)) cortes.push([i + a / (a - b), j]);
+      if ((b > 0) !== (e > 0)) cortes.push([i + 1, j + b / (b - e)]);
+      if ((d > 0) !== (e > 0)) cortes.push([i + d / (d - e), j + 1]);
+      if ((a > 0) !== (d > 0)) cortes.push([i, j + a / (a - d)]);
+      const X = (k) => px(v.xmin + cortes[k][0] * dx), Y = (k) => py(v.ymin + cortes[k][1] * dy);
+      for (let k = 0; k + 1 < cortes.length; k += 2) { ctx.moveTo(X(k), Y(k)); ctx.lineTo(X(k + 1), Y(k + 1)); }
+    }
+    ctx.stroke();
+  }
+
+  // Campo direccional: en cada punto de la cuadrícula se dibuja un segmento con pendiente f(x, y)
+  const n = estado.densidad, largo = Math.min(R.ancho, R.alto) / n * 0.65;
+  let puntos = 0;
+  ctx.lineWidth = 1.5 * s;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const x = v.xmin + (i + 0.5) * (v.xmax - v.xmin) / n, y = v.ymin + (j + 0.5) * (v.ymax - v.ymin) / n, m = f(x, y);
+    if (!Number.isFinite(m)) continue;
+    puntos++;
+    // Vector (1, m) pasado a pixeles y normalizado: así todos los segmentos miden lo mismo
+    const vx = R.ancho / (v.xmax - v.xmin), vy = -Math.max(-1e9, Math.min(1e9, m)) * R.alto / (v.ymax - v.ymin);
+    const norma = Math.hypot(vx, vy), ux = vx / norma * largo / 2, uy = vy / norma * largo / 2;
+    const t = Math.atan(Math.abs(m)) / (Math.PI / 2);          // 0 = plano (verde) … 1 = muy inclinado (azul)
+    ctx.strokeStyle = `rgb(${Math.round(104 - 51 * t)}, ${Math.round(184 - 91 * t)}, ${Math.round(146 - 11 * t)})`;
+    const cx = px(x), cy = py(y), ang = Math.atan2(uy, ux), p = 6 * s;
+    segmento(cx - ux, cy - uy, cx + ux, cy + uy);
+    if ($('flechas').checked) {                               // dos rayitas en la punta forman la flecha
+      segmento(cx + ux, cy + uy, cx + ux - p * Math.cos(ang - 0.5), cy + uy - p * Math.sin(ang - 0.5));
+      segmento(cx + ux, cy + uy, cx + ux - p * Math.cos(ang + 0.5), cy + uy - p * Math.sin(ang + 0.5));
+    }
+  }
+
+  // Curvas solución: RK4 continua (azul) y Euler punteada (coral) con un punto en cada paso
+  const linea = (pts, color, punteada) => {
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = (punteada ? 2 : 2.6) * s;
+    ctx.setLineDash(punteada ? [6 * s, 4 * s] : []);
+    ctx.beginPath();
+    pts.forEach(([x, y], k) => (k ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))));
+    ctx.stroke(); ctx.setLineDash([]);
+    if (punteada && pts.length < 400) pts.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(px(x), py(y), 2.2 * s, 0, 7); ctx.fill(); });
+  };
+  estado.curvas.forEach((c) => {
+    if (c.metodo !== 'euler') linea(trazarCurva(f, c.x0, c.y0, estado.h, 'rk4', v), '#3b628c', false);
+    if (c.metodo !== 'rk4') linea(trazarCurva(f, c.x0, c.y0, estado.h, 'euler', v), '#d9603f', true);
+    ctx.fillStyle = '#1b2533';
+    ctx.beginPath(); ctx.arc(px(c.x0), py(c.y0), 5 * s, 0, 7); ctx.fill();      // condición inicial
+  });
+  ctx.restore();
+  return { R, puntos };
+}
+
+function redibujar() {
+  const dpr = window.devicePixelRatio || 1, r = lienzo.getBoundingClientRect(), ctx = lienzo.getContext('2d');
+  lienzo.width = Math.round(r.width * dpr);
+  lienzo.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  plano = dibujar(ctx, r.width, r.height, 1);
+  if (estado.f) plano.puntos ? avisar('ok', '✓ Expresión válida') : avisar('aviso', 'La expresión es válida, pero no da números reales en esta ventana.');
+}
+
+/* ================== 6. TABLA DE ITERACIONES Y ORDEN DEL ERROR ================== */
+function actualizarTabla() {
+  const [x0, y0] = estado.origen, h = estado.h, n = estado.pasos, f = estado.f;
+  const exacta = estado.ejemplo && estado.ejemplo.exacta;
+  $('resumen').textContent = `Desde (x₀, y₀) = (${corto(x0)}, ${corto(y0)}) con h = ${h}. ` + (exacta
+    ? 'Este ejemplo tiene solución exacta, así que se mide el error real de cada método.'
+    : 'No hay solución exacta cargada: la última columna es la diferencia entre ambos métodos.');
+  $('encabezado').innerHTML = '<tr><th>n</th><th>xₙ</th><th style="color:#d9603f">Euler</th><th style="color:#3b628c">RK4</th>' +
+    (exacta ? '<th style="color:#2f8a60">Exacta</th><th>Error Euler</th><th>Error RK4</th>' : '<th>|RK4 − Euler|</th>') + '</tr>';
+  if (!f) { $('cuerpo').innerHTML = ''; $('conclusion').textContent = 'Corrige la ecuación para ver la tabla.'; return; }
+  let ye = y0, yr = y0, filas = '';
+  for (let k = 0; k <= n; k++) {
+    const x = x0 + k * h;
+    if (k > 0) { ye = ye === null ? null : pasoEuler(f, x - h, ye, h); yr = yr === null ? null : pasoRK4(f, x - h, yr, h); }
+    const ex = exacta ? exacta(x, x0, y0) : null, error = (a) => (a === null || !Number.isFinite(ex) ? null : Math.abs(a - ex));
+    const extra = exacta ? [ex, error(ye), error(yr)] : [ye === null || yr === null ? null : Math.abs(yr - ye)];
+    filas += `<tr><td>${k}</td><td>${fmt(x, 2)}</td><td>${fmt(ye)}</td><td>${fmt(yr)}</td>${extra.map((c) => `<td>${fmt(c)}</td>`).join('')}</tr>`;
+  }
+  $('cuerpo').innerHTML = filas;
+
+  // Orden del error: se repite el cálculo con h/2 y se ve cuántas veces baja el error en el último punto
+  const X = x0 + n * h, exactaX = exacta ? exacta(X, x0, y0) : NaN;
+  const ref = Number.isFinite(exactaX) ? exactaX : resolver(f, x0, y0, h / 64, n * 64, 'rk4');
+  const errorEn = (metodo, div) => { const y = resolver(f, x0, y0, h / div, n * div, metodo); return y === null || ref === null ? NaN : Math.abs(y - ref); };
+  const rE = errorEn('euler', 1) / errorEn('euler', 2), rR = errorEn('rk4', 1) / errorEn('rk4', 2);
+  $('conclusion').innerHTML = !Number.isFinite(rE)
+    ? 'No se pudo medir el error desde este punto (la solución sale de su dominio). Prueba con otro punto o menos pasos.'
+    : `Al cambiar h por h/2, el error de Euler en x = ${fmt(X, 2)} se divide entre <b>${rE.toFixed(2)}</b> ` +
+      '(la teoría dice 2, porque es de orden O(h))' + (Number.isFinite(rR) && errorEn('rk4', 2) > 1e-12
+        ? ` y el de RK4 entre <b>${rR.toFixed(2)}</b> (la teoría dice 16 = 2⁴, porque es de orden O(h⁴)).`
+        : ' y el de RK4 ya es tan pequeño que no se puede medir.');
+}
+
+/* ================== 7. ACCIONES DEL USUARIO ================== */
+function actualizarEcuacion() {
+  const texto = $('ecuacion').value, limpio = (s) => s.replace(/\s/g, '');
+  estado.ejemplo = EJEMPLOS.find((e) => limpio(e.f) === limpio(texto)) || null;
+  $('ejemplos').value = estado.ejemplo ? EJEMPLOS.indexOf(estado.ejemplo) : '';
+  try { estado.f = compilar(texto); } catch (err) { estado.f = null; avisar('mal', err.message); }
+  $('ecuacion').classList.toggle('error', !estado.f);
+  redibujar();
+  actualizarTabla();
+}
+
+function agregarCurva(x0, y0) {
+  $('x0').classList.toggle('error', !Number.isFinite(x0));
+  $('y0').classList.toggle('error', !Number.isFinite(y0));
+  if (!estado.f || !Number.isFinite(x0) || !Number.isFinite(y0)) return;
+  const existe = pendiente(estado.f, x0, y0) !== null;
+  $('nota').textContent = existe ? 'Toca o haz clic en el plano para trazar la curva solución que pasa por ese punto.'
+    : `En (${corto(x0)}, ${corto(y0)}) la pendiente no existe o es enorme; elige otro punto.`;
+  if (!existe) return;
+  x0 = Number(x0.toFixed(4)); y0 = Number(y0.toFixed(4));
+  estado.curvas.push({ x0, y0, metodo: $('metodo').value });
+  estado.origen = [x0, y0];                       // la tabla se calcula desde la última curva
+  $('x0').value = corto(x0); $('y0').value = corto(y0);
+  redibujar();
+  actualizarTabla();
+}
+
+function cargarEjemplo(i) {                       // pone la ecuación del ejemplo y una curva de muestra
+  $('ecuacion').value = EJEMPLOS[i].f; estado.curvas = [];
+  actualizarEcuacion();
+  agregarCurva(EJEMPLOS[i].inicio[0], EJEMPLOS[i].inicio[1]);
+}
+
+function leerVentana() {
+  const ids = ['xmin', 'xmax', 'ymin', 'ymax'], val = ids.map((id) => leerNumero($(id).value));
+  ids.forEach((id, k) => $(id).classList.toggle('error', !Number.isFinite(val[k]) && !/^\s*-?\s*$/.test($(id).value)));
+  if (!val.every(Number.isFinite)) return;
+  $('xmax').classList.toggle('error', val[1] <= val[0]);
+  $('ymax').classList.toggle('error', val[3] <= val[2]);
+  if (val[1] <= val[0] || val[3] <= val[2]) return;            // cada máximo debe ser mayor que su mínimo
+  estado.v = { xmin: val[0], xmax: val[1], ymin: val[2], ymax: val[3] };
+  redibujar();
+}
+
+function exportarPNG() {                          // imagen de 1600 × 1100 para el reporte
+  const c = document.createElement('canvas'), ctx = c.getContext('2d');
+  c.width = 1600; c.height = 1100;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1600, 1100);
+  ctx.translate(0, 80); dibujar(ctx, 1600, 1020, 2); ctx.setTransform(1, 0, 0, 1, 0, 0);   // la gráfica va debajo del título
+  ctx.fillStyle = '#1b2533'; ctx.font = 'bold 32px system-ui, Arial, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(`Campo direccional de y' = ${$('ecuacion').value}`, 40, 52);
+  ctx.font = '20px system-ui, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#5b6878';
+  ctx.fillText(`RK4: azul continua · Euler: coral punteada · Isoclina: dorada continua · h =${estado.h}`, 1560, 52);
+  c.toBlob((archivo) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(archivo); a.download = 'campo_direccional.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+}
+
+function aCoordenadas(e) {                        // convierte un clic o toque en (x, y) del plano; null si cae fuera
+  if (!plano) return null;
+  const r = lienzo.getBoundingClientRect(), R = plano.R, v = estado.v, cx = e.clientX - r.left, cy = e.clientY - r.top;
+  if (cx < R.izq || cx > R.izq + R.ancho || cy < R.arr || cy > R.arr + R.alto) return null;
+  return [v.xmin + (cx - R.izq) / R.ancho * (v.xmax - v.xmin), v.ymax - (cy - R.arr) / R.alto * (v.ymax - v.ymin)];
+}
+function mostrarLectura(p) {                      // muestra x, y y la pendiente bajo el cursor
+  const m = p && estado.f ? estado.f(p[0], p[1]) : NaN;
+  $('lx').textContent = p ? p[0].toFixed(3) : '—'; $('ly').textContent = p ? p[1].toFixed(3) : '—';
+  $('lf').textContent = Number.isFinite(m) ? m.toFixed(4) : '—';
+}
+
+/* ================== 8. CONEXIÓN DE LOS CONTROLES ================== */
+EJEMPLOS.forEach((e, i) => $('ejemplos').add(new Option(e.nombre, i)));
+const personalizada = new Option('— Ecuación personalizada —', ''); personalizada.disabled = true; $('ejemplos').add(personalizada);
+const alCambiar = (id, accion) => $(id).addEventListener('input', accion);
+alCambiar('ecuacion', actualizarEcuacion);
+['xmin', 'xmax', 'ymin', 'ymax'].forEach((id) => alCambiar(id, leerVentana));
+['flechas', 'isoclina', 'c'].forEach((id) => alCambiar(id, redibujar));
+$('ejemplos').addEventListener('change', (e) => cargarEjemplo(Number(e.target.value)));
+alCambiar('densidad', (e) => { estado.densidad = Number(e.target.value); $('vdensidad').textContent = `${estado.densidad} × ${estado.densidad}`; redibujar(); });
+alCambiar('paso', (e) => { estado.h = Number(e.target.value); $('vpaso').textContent = estado.h; redibujar(); actualizarTabla(); });
+alCambiar('pasos', (e) => { estado.pasos = Number(e.target.value); $('vpasos').textContent = estado.pasos; actualizarTabla(); });
+$('trazar').addEventListener('click', () => agregarCurva(leerNumero($('x0').value), leerNumero($('y0').value)));
+$('borrar').addEventListener('click', () => { estado.curvas = []; redibujar(); });
+$('exportar').addEventListener('click', exportarPNG);
+lienzo.addEventListener('mousemove', (e) => mostrarLectura(aCoordenadas(e)));
+lienzo.addEventListener('mouseleave', () => mostrarLectura(null));
+lienzo.addEventListener('click', (e) => {         // funciona igual con el mouse y con el dedo
+  const p = aCoordenadas(e);
+  if (p) { mostrarLectura(p); agregarCurva(p[0], p[1]); }
+});
+window.addEventListener('resize', redibujar);
+if (lienzo.getBoundingClientRect().width < 520) { estado.densidad = 15; $('densidad').value = 15; $('vdensidad').textContent = '15 × 15'; }
+cargarEjemplo(0);                                 // arranca con y' = y − x y una curva de ejemplo
+</script>
+</body>
+</html>
